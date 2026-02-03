@@ -1,0 +1,48 @@
+# Data Catalog Configuration
+# This file maps dataset names to their storage types
+
+# ===== Memory Datasets (in-memory data passing between nodes) =====
+raw_data:
+  type: MemoryDataset
+
+# Persist data_splits so inference can be run separately
+data_splits:
+  type: pickle.PickleDataset
+  filepath: data/data_splits.pkl
+
+hf_datasets:
+  type: MemoryDataset
+
+function_specs:
+  type: MemoryDataset
+
+tokenizer:
+  type: MemoryDataset
+
+prepared_datasets:
+  type: MemoryDataset
+
+model_dict:
+  type: MemoryDataset
+
+training_results:
+  type: MemoryDataset
+
+predictions_df:
+  type: MemoryDataset
+
+function_specs_eval:
+  type: MemoryDataset
+
+evaluation_metrics:
+  type: MemoryDataset
+
+# ===== File Outputs (handled by nodes, not by catalog) =====
+predictions_path:
+  type: MemoryDataset
+
+metrics_path:
+  type: MemoryDataset
+
+report_path:
+  type: MemoryDataset

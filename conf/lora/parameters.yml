@@ -1,0 +1,106 @@
+# =============================================================================
+# LoRA CONFIGURATION (Standard, No Quantization)
+# =============================================================================
+# Optimized for maximum accuracy and training speed.
+# Requires: 16GB+ GPU memory for 1.5B models, 8GB+ for 0.5B models
+# Pros: Better accuracy, faster training
+# Cons: Higher memory usage
+# =============================================================================
+
+# Data Preparation Parameters (inherited from base)
+data_preparation:
+  function_spec_path: "Data/function_spec.json"
+  training_data_path: "Data/train_data.csv"
+  data_split:
+    train_ratio: 0.8
+    val_ratio: 0.1
+    test_ratio: 0.1
+    seed: 42
+
+# Model Preparation Parameters
+model_preparation:
+  model_name: "Qwen/Qwen2.5-0.5B-Instruct"
+  prompt_column: "prompt"
+  response_column: "ground_truth"
+  max_seq_length: 512
+  system_prompt: |
+    You are an in car virtual assistant that maps user's inputs to the corresponding function call in the vehicle. You must respond with only a JSON object matching the following schema:
+    {
+        "function_name": <name of the function>,
+        "parameters": {
+            <arg1_name>: <arg1_value>,
+            <arg2_name>: <arg2_value>,
+            ...
+        }
+    }
+    
+    Important: DO NOT include any other information in the response.
+  
+  # Quantization configuration (disabled for standard LoRA)
+  use_quantization: false
+  quantization_config:
+    load_in_4bit: true
+    load_in_8bit: false
+    bnb_4bit_quant_type: "nf4"
+    bnb_4bit_compute_dtype: "bfloat16"
+    bnb_4bit_use_double_quant: true
+  
+  # Model loading parameters
+  model_kwargs:
+    use_cache: false
+    trust_remote_code: true
+    torch_dtype: "bfloat16"
+    attn_implementation: "eager"
+    device_map: "auto"
+  
+  # LoRA configuration
+  peft_config:
+    r: 16
+    lora_alpha: 32
+    lora_dropout: 0.05
+    bias: "none"
+    task_type: "CAUSAL_LM"
+    target_modules: "all-linear"
+    modules_to_save: null
+
+# Training Parameters
+training:
+  training_config:
+    output_dir: "./models/checkpoint_dir"
+    num_train_epochs: 5
+    per_device_train_batch_size: 8
+    per_device_eval_batch_size: 8
+    learning_rate: 2.5e-5
+    lr_scheduler_type: "cosine"
+    warmup_ratio: 0.2
+    gradient_accumulation_steps: 4
+    gradient_checkpointing: true
+    bf16: true
+    fp16: false
+    logging_steps: 1
+    eval_strategy: "steps"
+    eval_steps: 10
+    save_steps: 10
+    save_total_limit: 2
+    load_best_model_at_end: true
+    report_to: "none"
+    seed: 0
+  
+  data_collator_config:
+    response_template: "<|im_start|>assistant"
+    train_on_completion_only: true
+  
+  final_model_dir: "./models/fine_tuned_adapter_lora"
+
+# Inference Parameters
+inference:
+  max_new_tokens: 256
+  predictions_output_path: "./evaluation/predictions.csv"
+  predictions_jsonl_path: "./evaluation/predictions.jsonl"
+
+# Evaluation Parameters
+evaluation:
+  prediction_column: "prediction"
+  ground_truth_function_column: "name"
+  metrics_output_path: "./evaluation/metrics.json"
+  report_output_dir: "./evaluation"

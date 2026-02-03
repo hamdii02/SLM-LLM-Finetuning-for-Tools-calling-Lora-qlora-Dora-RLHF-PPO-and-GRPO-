@@ -1,0 +1,192 @@
+# =============================================================================
+# SLM FINETUNING PIPELINE - BASE CONFIGURATION
+# =============================================================================
+# Comprehensive configuration with all possible parameter values documented.
+# Use --env=lora or --env=qlora to override specific settings.
+# =============================================================================
+
+# =============================================================================
+# DATA PREPARATION PARAMETERS
+# =============================================================================
+data_preparation:
+  # Path to function specifications JSON file
+  function_spec_path: "Data/function_spec.json"
+  
+  # Path to training data CSV (must contain 'prompt' and 'ground_truth' columns)
+  training_data_path: "Data/train_data.csv"
+  
+  # Data splitting ratios (must sum to 1.0)
+  data_split:
+    train_ratio: 0.8  # Options: 0.7-0.9 (0.8 recommended for medium datasets)
+    val_ratio: 0.1    # Options: 0.05-0.15 (0.1 recommended)
+    test_ratio: 0.1   # Options: 0.05-0.2 (0.1 recommended)
+    seed: 42          # Any integer for reproducibility
+
+# =============================================================================
+# MODEL PREPARATION PARAMETERS
+# =============================================================================
+model_preparation:
+  # Hugging Face model identifier
+  # Options: "Qwen/Qwen2.5-0.5B-Instruct", "Qwen/Qwen2.5-1.5B-Instruct",
+  #          "meta-llama/Llama-3.2-1B-Instruct", "microsoft/Phi-3-mini-4k-instruct"
+  model_name: "Qwen/Qwen2.5-0.5B-Instruct"
+  
+  # Column names in dataset
+  prompt_column: "prompt"
+  response_column: "ground_truth"
+  
+  # Maximum sequence length for tokenization
+  # Options: 128, 256, 512 (recommended), 1024, 2048, 4096
+  # Note: Longer = more memory, use shortest that fits your data
+  max_seq_length: 512
+  
+  # System prompt defining model behavior
+  system_prompt: |
+    You are an in car virtual assistant that maps user's inputs to the corresponding function call in the vehicle. You must respond with only a JSON object matching the following schema:
+    {
+        "function_name": <name of the function>,
+        "parameters": {
+            <arg1_name>: <arg1_value>,
+            <arg2_name>: <arg2_value>,
+            ...
+        }
+    }
+    
+    Important: DO NOT include any other information in the response.
+  
+  # -------------------------------------------------------------------------
+  # QUANTIZATION CONFIGURATION
+  # -------------------------------------------------------------------------
+  # Enable for QLoRA (4-bit/8-bit), disable for standard LoRA
+  use_quantization: false  # Options: true (QLoRA), false (LoRA)
+  
+  quantization_config:
+    load_in_4bit: true              # 4-bit quantization (most memory efficient)
+    load_in_8bit: false             # 8-bit quantization (use if load_in_4bit=false)
+    bnb_4bit_quant_type: "nf4"     # Options: "nf4" (recommended), "fp4"
+    bnb_4bit_compute_dtype: "bfloat16"  # Options: "bfloat16", "float16", "float32"
+    bnb_4bit_use_double_quant: true # Nested quantization for memory savings
+  
+  # -------------------------------------------------------------------------
+  # MODEL LOADING PARAMETERS
+  # -------------------------------------------------------------------------
+  model_kwargs:
+    use_cache: false              # Always false for training (required for gradient checkpointing)
+    trust_remote_code: true       # Required for Qwen, Phi models
+    torch_dtype: "bfloat16"       # Options: "bfloat16" (modern GPUs), "float16" (older GPUs), "float32", "auto"
+    attn_implementation: "eager"  # Options: "eager" (stable), "sdpa" (faster), "flash_attention_2" (fastest, requires flash-attn)
+    device_map: "auto"            # Options: "auto", "cuda:0", "cpu", custom dict
+  
+  # -------------------------------------------------------------------------
+  # LoRA/QLoRA CONFIGURATION
+  # -------------------------------------------------------------------------
+  peft_config:
+    r: 16                    # LoRA rank - Options: 4, 8, 16 (recommended), 32, 64, 128
+    lora_alpha: 32           # Scaling factor - Typically 2*r (Options: r, 2*r, 4*r)
+    lora_dropout: 0.05       # Dropout - Options: 0.0 (no dropout), 0.05 (light), 0.1 (standard), 0.2 (heavy)
+    bias: "none"             # Bias training - Options: "none", "all", "lora_only"
+    task_type: "CAUSAL_LM"   # Options: "CAUSAL_LM", "SEQ_2_SEQ_LM", "SEQ_CLS", "TOKEN_CLS"
+    target_modules: "all-linear"  # Options: "all-linear", ["q_proj", "v_proj"], ["q_proj", "k_proj", "v_proj", "o_proj"]
+    modules_to_save: null    # Options: null, ["embed_tokens", "lm_head"]
+
+# =============================================================================
+# TRAINING PARAMETERS
+# =============================================================================
+training:
+  training_config:
+    output_dir: "./models/checkpoint_dir"
+    
+    # Epochs: Small datasets (10-20), Medium (3-5), Large (1-2)
+    num_train_epochs: 5
+    
+    # Batch size - adjust based on GPU memory
+    # 8GB: 1-2, 16GB: 4-8, 24GB: 8-16, 40GB+: 16-32
+    per_device_train_batch_size: 8
+    per_device_eval_batch_size: 8
+    
+    # Learning rate - LoRA/QLoRA: 1e-4 to 5e-4, Full finetune: 1e-5 to 5e-5
+    learning_rate: 2.5e-5
+    
+    # Scheduler - Options: "linear", "cosine" (recommended), "cosine_with_restarts", "constant", "constant_with_warmup"
+    lr_scheduler_type: "cosine"
+    
+    # Warmup ratio - Options: 0.0 (no warmup), 0.1 (standard), 0.2 (conservative)
+    warmup_ratio: 0.2
+    
+    # Gradient accumulation - Effective batch = per_device_batch * accumulation * num_gpus
+    gradient_accumulation_steps: 4
+    
+    # Gradient checkpointing - true: saves memory ~30-40%, slower ~20%
+    gradient_checkpointing: true
+    
+    # Mixed precision - Use bf16 on modern GPUs (A100, H100, RTX 40xx), fp16 on older
+    bf16: true   # bfloat16 (recommended for modern GPUs)
+    fp16: false  # float16 (use if bf16 not supported)
+    
+    # Logging and evaluation
+    logging_steps: 1                    # Log every N steps
+    eval_strategy: "steps"              # Options: "no", "steps", "epoch"
+    eval_steps: 10                      # Evaluate every N steps
+    save_steps: 10                      # Save checkpoint every N steps
+    save_total_limit: 2                 # Keep only N best checkpoints
+    load_best_model_at_end: true        # Load best checkpoint at end
+    metric_for_best_model: "eval_loss"  # Metric to select best model
+    greater_is_better: false            # true for accuracy, false for loss
+    
+    # Experiment tracking - Options: "none", "tensorboard", "wandb", "mlflow"
+    report_to: "none"
+    
+    # Reproducibility
+    seed: 0
+    
+    # Advanced options (uncomment to use):
+    # max_grad_norm: 1.0              # Gradient clipping
+    # weight_decay: 0.01              # L2 regularization
+    # adam_beta1: 0.9                 # Adam optimizer beta1
+    # adam_beta2: 0.999               # Adam optimizer beta2
+    # adam_epsilon: 1.0e-8            # Adam optimizer epsilon
+  
+  # -------------------------------------------------------------------------
+  # DATA COLLATOR CONFIGURATION
+  # -------------------------------------------------------------------------
+  data_collator_config:
+    # Response template - must match model's chat format
+    # Qwen: "<|im_start|>assistant", Llama: "[/INST]", Phi: "<|assistant|>"
+    response_template: "<|im_start|>assistant"
+    
+    # Only compute loss on assistant responses (recommended for instruction tuning)
+    train_on_completion_only: true
+  
+  # Output directory for final trained adapter
+  final_model_dir: "./models/fine_tuned_adapter"
+
+# =============================================================================
+# INFERENCE PARAMETERS
+# =============================================================================
+inference:
+  # Maximum tokens to generate
+  # Short responses: 128-256, Medium: 512, Long: 1024+
+  max_new_tokens: 256
+  
+  # Output paths
+  predictions_output_path: "./evaluation/predictions.csv"
+  predictions_jsonl_path: "./evaluation/predictions.jsonl"
+  
+  # Generation parameters (uncomment to customize):
+  # temperature: 0.7      # 0.0-2.0, higher = more random (0.0 for deterministic)
+  # top_p: 0.9           # Nucleus sampling (0.0-1.0)
+  # top_k: 50            # Top-k sampling
+  # do_sample: false     # Enable sampling (false = greedy decoding)
+  # repetition_penalty: 1.0  # Penalize repetition (1.0 = no penalty)
+
+# =============================================================================
+# EVALUATION PARAMETERS
+# =============================================================================
+evaluation:
+  # Column names
+  prediction_column: "prediction"
+  ground_truth_function_column: "name"
+  
+  # Output paths
+  metrics_output_path: "./evaluation/metrics.json"
+  report_output_dir: "./evaluation"

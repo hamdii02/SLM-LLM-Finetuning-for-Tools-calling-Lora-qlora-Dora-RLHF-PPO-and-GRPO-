@@ -1,0 +1,98 @@
+# =============================================================================
+# RLHF AND GRPO TRAINING CONFIGURATION
+# =============================================================================
+
+# Choose training method: "sft", "ppo", "grpo"
+training_method: "sft"  # Options: "sft" (default supervised), "ppo" (RLHF), "grpo"
+
+# =============================================================================
+# MODEL INITIALIZATION FOR RL TRAINING
+# =============================================================================
+# Choose whether to start RL training from base model or continue from SFT model
+use_sft_model: false  # Set to true to continue from pre-trained SFT model
+sft_model_path: "./models/fine_tuned_adapter_qlora"  # Path to SFT adapters
+
+# =============================================================================
+# PPO/RLHF TRAINING PARAMETERS
+# =============================================================================
+ppo_training:
+  ppo_config:
+    output_dir: "./models/rlhf_ppo_model"
+    learning_rate: 1.41e-5      # PPO learning rate
+    batch_size: 8                # Batch size for PPO updates
+    mini_batch_size: 1           # Mini-batch size for gradient updates
+    gradient_accumulation_steps: 1
+    ppo_epochs: 4                # Number of optimization epochs per batch
+    max_grad_norm: 0.5           # Maximum gradient norm for clipping
+    init_kl_coef: 0.2           # Initial KL coefficient
+    target_kl: 6.0              # Target KL divergence
+    adap_kl_ctrl: true          # Adaptive KL control
+    seed: 0
+  
+  # Reward model configuration
+  reward_config:
+    # Use pretrained reward model (e.g., "OpenAssistant/reward-model-deberta-v3-large-v2")
+    reward_model_name: null
+    
+    # Or provide custom reward function in code
+    custom_reward_fn: null
+  
+  # Generation parameters during PPO training
+  generation_kwargs:
+    max_new_tokens: 256
+    temperature: 0.7
+    top_p: 0.9
+    do_sample: true
+
+# =============================================================================
+# GRPO TRAINING PARAMETERS
+# =============================================================================
+grpo_training:
+  grpo_config:
+    output_dir: "./models/grpo_model"
+    num_train_epochs: 3
+    per_device_train_batch_size: 4
+    learning_rate: 5.0e-7       # Lower learning rate for GRPO
+    lr_scheduler_type: "cosine"
+    warmup_ratio: 0.1
+    gradient_accumulation_steps: 4
+    gradient_checkpointing: true
+    
+    # GRPO-specific parameters
+    num_generation_per_prompt: 4  # Number of responses per prompt for group comparison
+    max_new_tokens: 256
+    temperature: 0.9             # Higher temperature for diversity
+    
+    bf16: true
+    fp16: false
+    logging_steps: 10
+    save_steps: 100
+    save_total_limit: 2
+    seed: 0
+  
+  # Reward model configuration
+  reward_config:
+    # Use pretrained reward model or custom function
+    reward_model_name: null
+    custom_reward_fn: null
+
+# =============================================================================
+# REWARD FUNCTION PARAMETERS
+# =============================================================================
+reward_function:
+  # Type of reward: "rule_based", "model_based", "custom"
+  reward_type: "rule_based"
+  
+  # Rule-based reward weights
+  rule_based:
+    json_format_weight: 0.5       # Reward for valid JSON
+    function_name_weight: 0.3     # Reward for function_name field
+    parameters_weight: 0.2        # Reward for parameters field
+    length_penalty_min: 5         # Minimum acceptable length
+    length_penalty_max: 200       # Maximum acceptable length
+  
+  # Model-based reward (if using reward model)
+  model_based:
+    model_name: null  # e.g., "OpenAssistant/reward-model-deberta-v3-large-v2"
+    device: "auto"
+    batch_size: 8
